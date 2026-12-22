@@ -55,8 +55,8 @@ pub struct ProjectConfig {
     #[serde(default, skip_serializing_if = "Features::is_empty")]
     pub features: Features,
     /// What the project's scenes are written in. C++ builds a scene library with CMake and runs it on
-    /// the C++ runtime; C# runs its scripts on `koral-dotnet`, which compiles them itself. Skipped for
-    /// C++, so every project from before C# existed reads and writes as it did.
+    /// the C++ runtime; Kotlin is a Gradle build. Skipped for C++, so every project from before there
+    /// was a choice reads and writes as it did.
     #[serde(default, skip_serializing_if = "Language::is_cpp")]
     pub language: Language,
     /// Which of the scene library's scenes the runtime opens (a library can offer several, on the
@@ -139,16 +139,18 @@ impl ProjectConfig {
     }
 }
 
-/// The language a project's scenes are written in. Serialized as `"c++"` / `"csharp"` / `"kotlin"`.
+/// The language a project's scenes are written in. Serialized as `"c++"` / `"kotlin"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Language {
     #[default]
     #[serde(rename = "c++")]
     Cpp,
-    #[serde(rename = "csharp")]
-    CSharp,
     #[serde(rename = "kotlin")]
     Kotlin,
+    /// What Koral ran once and does not any more. Only read, so that a project written in it is still
+    /// listed and can say so, rather than vanish: nothing makes, builds, runs or opens one.
+    #[serde(rename = "csharp")]
+    CSharp,
 }
 
 impl Language {
@@ -156,7 +158,7 @@ impl Language {
         *self == Language::Cpp
     }
 
-    /// The serialized form — `"c++"`, `"csharp"`, `"kotlin"` — for keying per-language settings.
+    /// The serialized form — `"c++"`, `"kotlin"` — for keying per-language settings.
     pub fn tag(self) -> &'static str {
         match self {
             Language::Cpp => "c++",
@@ -174,7 +176,18 @@ impl Language {
         }
     }
 
-    pub const ALL: [Language; 3] = [Language::Cpp, Language::CSharp, Language::Kotlin];
+    /// The languages Koral runs.
+    pub const ALL: [Language; 2] = [Language::Cpp, Language::Kotlin];
+
+    /// `Ok` for a language Koral runs, or why it does not.
+    pub fn check_runs(self) -> Result<(), String> {
+        if self == Language::CSharp {
+            return Err("this project is written in C#, which Koral no longer runs: its scenes are C++ or Kotlin. \
+                        Its files are as you left them."
+                .into());
+        }
+        Ok(())
+    }
 }
 
 /// The shapes a Koral library can take.
@@ -451,7 +464,7 @@ mod contract_tests {
         println!("{}", serde_json::to_string_pretty(&cfg).unwrap());
     }
 
-    /// `"none"` is the runtime's for an offscreen-only project (headless servers, tests, C# scenes
+    /// `"none"` is the runtime's for an offscreen-only project (headless servers, tests, scenes
     /// run with no display): the Hub must read such a project, and write it back as it was.
     #[test]
     fn platform_none_round_trips() {

@@ -12,7 +12,9 @@ import "./App.css";
 // Job   = single-dispatch headless app: Run() once to completion, then exit.
 type Kind = "Scene" | "Job" | "Module";
 // Mirrors `model::Language`: what a project's scenes are written in.
-type Language = "c++" | "csharp" | "kotlin";
+type Language = "c++" | "kotlin";
+// A project can still say "csharp", which Koral ran once: it is listed, and says that nothing runs it.
+type ProjectLanguage = Language | "csharp";
 
 // Mirrors `GitInfo` — the bit of git status shown beside a project. Null when it isn't a repo.
 type GitInfo = {
@@ -27,7 +29,7 @@ type RecentProject = {
   color: [number, number, number];
   frameworkVersion: string;
   kind: Kind;
-  language: Language;
+  language: ProjectLanguage;
   git: GitInfo | null;
 };
 
@@ -232,8 +234,8 @@ type ProjectConfig = {
   // Extra vcpkg ports this project's own source needs, beyond what the SDK already vendors.
   // Empty for most projects; edited by the Libraries panel.
   libraries?: Library[];
-  // Absent for C++: only a C# or Kotlin project's file carries it.
-  language?: Language;
+  // Absent for C++: only another language's project file carries it.
+  language?: ProjectLanguage;
   [key: string]: unknown;
 };
 
@@ -309,7 +311,7 @@ type Ide = {
   languages: Language[];
 };
 
-const LANGUAGE_LABELS: Record<Language, string> = { "c++": "C++", csharp: "C#", kotlin: "Kotlin" };
+const LANGUAGE_LABELS: Record<Language, string> = { "c++": "C++", kotlin: "Kotlin" };
 
 // Mirrors `Provider` (serde lowercase) and the account/sign-in DTOs from the auth module.
 type Provider = "github" | "gitlab";
@@ -979,7 +981,7 @@ export default function App() {
   // What the framework a project pins can do; v1's when it is not installed (nothing to read).
   const capabilitiesOf = (version: string): Capabilities =>
     installed()?.find((f) => f.version === version)?.capabilities ?? V1_CAPABILITIES;
-  // Whether the framework picked for a new project can run C# or Kotlin scenes: each needs its
+  // Whether the framework picked for a new project can run Kotlin scenes: they need its
   // bindings built into the SDK, which its capabilities say.
   const languageOffered = (value: Language) => value === "c++" || capabilitiesOf(newFramework()).features.includes(value);
   createEffect(() => {
@@ -1044,10 +1046,11 @@ export default function App() {
   const [defaults, { refetch: refetchDefaults }] = createResource<ResolvedDefaults>(() =>
     invoke("resolved_defaults"),
   );
-  // Each language opens in its own IDE — CLion or Rider for C++, Rider for C#, IntelliJ for Kotlin.
-  const idesFor = (language: Language) => (ides() ?? []).filter((i) => i.languages.includes(language));
-  const defaultIdeFor = (language: Language) =>
-    ides()?.find((i) => i.id === defaults()?.ideIds?.[language]);
+  // Each language opens in its own IDE — CLion or Rider for C++, IntelliJ for Kotlin.
+  const idesFor = (language: ProjectLanguage) =>
+    (ides() ?? []).filter((i) => language !== "csharp" && i.languages.includes(language));
+  const defaultIdeFor = (language: ProjectLanguage) =>
+    language === "csharp" ? undefined : ides()?.find((i) => i.id === defaults()?.ideIds?.[language]);
 
   const [showSettings, setShowSettings] = createSignal(false);
   const [prefs, setPrefs] = createStore<{ s: Settings | null }>({ s: null });
@@ -3100,7 +3103,7 @@ export default function App() {
 
                     {/* A module has no app to start — it runs inside projects that list it — so
                         offering ▶ would only lead to the backend's refusal. Build stays. */}
-                    <Show when={p().kind !== "Module"}>
+                    <Show when={p().kind !== "Module" && p().language !== "csharp"}>
                       <button
                         class="btn btn-primary"
                         disabled={isRunning(p().path)}
@@ -3109,14 +3112,16 @@ export default function App() {
                         {isRunning(p().path) ? "Running…" : "▶ Run"}
                       </button>
                     </Show>
-                    <button
-                      class="btn btn-ghost"
-                      title="Build only (compile without running)"
-                      disabled={isRunning(p().path)}
-                      onClick={() => buildProject(p().path)}
-                    >
-                      Build
-                    </button>
+                    <Show when={p().language !== "csharp"}>
+                      <button
+                        class="btn btn-ghost"
+                        title="Build only (compile without running)"
+                        disabled={isRunning(p().path)}
+                        onClick={() => buildProject(p().path)}
+                      >
+                        Build
+                      </button>
+                    </Show>
                     <Show when={defaultIdeFor(p().language)}>
                       {(ide) => (
                         <button
@@ -3138,6 +3143,13 @@ export default function App() {
                     </button>
                   </div>
                 </header>
+
+                <Show when={p().language === "csharp"}>
+                  <p class="field-hint field-bad">
+                    This project is written in C#, which Koral no longer runs: scenes are C++ or Kotlin. Its files are
+                    as you left them.
+                  </p>
+                </Show>
 
                 <div class="badge-row">
                   <span
@@ -4387,7 +4399,7 @@ export default function App() {
                         </span>
                       </div>
                     </Show>
-                    <Show when={p().kind !== "Module"}>
+                    <Show when={p().kind !== "Module" && p().language !== "csharp"}>
                       <button
                         type="button"
                         class="menu-item"
@@ -4397,14 +4409,16 @@ export default function App() {
                         Build &amp; Run
                       </button>
                     </Show>
-                    <button
-                      type="button"
-                      class="menu-item"
-                      disabled={isRunning(p().path)}
-                      onClick={() => buildProject(p().path)}
-                    >
-                      Build
-                    </button>
+                    <Show when={p().language !== "csharp"}>
+                      <button
+                        type="button"
+                        class="menu-item"
+                        disabled={isRunning(p().path)}
+                        onClick={() => buildProject(p().path)}
+                      >
+                        Build
+                      </button>
+                    </Show>
                     {/* Every installed IDE that understands this project, not just the default —
                         C++ in Rider for its GLSL linting, while CLion stays the everyday choice. */}
                     <For each={idesFor(p().language)}>
@@ -4671,7 +4685,7 @@ export default function App() {
           <form class="modal" onClick={(e) => e.stopPropagation()} onSubmit={submitCreate}>
             <h2 class="modal-title">New Project</h2>
 
-            {/* C# and Kotlin need a framework built with their bindings: offered only when the chosen one
+            {/* Kotlin needs a framework built with its bindings: offered only when the chosen one
                 says so, and falling back to C++ when the framework changes to one that does not. */}
             <span class="field-label">Language</span>
             <div class="template-picker">
@@ -4679,7 +4693,6 @@ export default function App() {
                 each={
                   [
                     ["c++", "C++", "A scene library, built with CMake and run on the Koral runtime."],
-                    ["csharp", "C#", "Scripts run by koral-dotnet, which compiles them and reloads them as you save."],
                     ["kotlin", "Kotlin", "A Gradle project with Jetpack Compose interfaces; edits apply while it runs."],
                   ] as const
                 }
@@ -4692,9 +4705,7 @@ export default function App() {
                       class="template-card"
                       classList={{ "template-active": language() === value }}
                       disabled={!offered()}
-                      title={offered() ? undefined : value === "kotlin"
-                        ? "This framework was built without its Kotlin bindings (-DKORAL_BUILD_KOTLIN=ON)"
-                        : "This framework was built without its C# bindings (-DKORAL_BUILD_DOTNET=ON)"}
+                      title={offered() ? undefined : "This framework was built without its Kotlin bindings (-DKORAL_BUILD_KOTLIN=ON)"}
                       onClick={() => {
                         setLanguage(value);
                         if (value !== "c++") setKind("Scene");
@@ -5311,7 +5322,7 @@ export default function App() {
                 </p>
               }
             >
-              {/* One per language: CLion for C++ and Rider for C# is the usual setup, so a single
+              {/* One per language: CLion for C++ and IntelliJ for Kotlin is the usual setup, so a single
                   choice would be wrong for one of them. Empty = the first installed IDE that can
                   open it, rather than pinning a choice. */}
               <For each={Object.keys(LANGUAGE_LABELS) as Language[]}>

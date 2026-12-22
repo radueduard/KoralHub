@@ -37,7 +37,7 @@ pub fn save(project_root: &Path, config: &ProjectConfig) -> Result<(), String> {
     std::fs::write(project_root.join(CONFIG_FILE), text).map_err(|e| e.to_string())
 }
 
-/// Is `name` usable as a project name? It becomes a CMake target, a `.csproj` file name and Gradle's
+/// Is `name` usable as a project name? It becomes a CMake target and Gradle's
 /// `rootProject.name`, so anything but a plain identifier would make a project that cannot build.
 pub fn check_name(name: &str) -> Result<(), String> {
     let mut chars = name.chars();
@@ -68,18 +68,6 @@ pub fn rename(project_root: &Path, new_name: &str) -> Result<(), String> {
     }
 
     match cfg.language {
-        // The build looks for `<name>.csproj`, so the file follows the name.
-        Language::CSharp => {
-            let from = project_root.join(format!("{old_name}.csproj"));
-            let to = project_root.join(format!("{new_name}.csproj"));
-            if from.is_file() {
-                // Case-only renames on a case-insensitive filesystem see `to` as already existing.
-                if to.exists() && !old_name.eq_ignore_ascii_case(new_name) {
-                    return Err(format!("{} already exists", to.display()));
-                }
-                std::fs::rename(&from, &to).map_err(|e| format!("failed to rename {}: {e}", from.display()))?;
-            }
-        }
         // Only the Gradle project's name: `mainClass` names the source file's class, which a
         // rename does not touch.
         Language::Kotlin => {
@@ -94,7 +82,7 @@ pub fn rename(project_root: &Path, new_name: &str) -> Result<(), String> {
         }
         // `CMakeLists.txt` is regenerated from koral.json on the next build (unless the project
         // owns it, in which case its target names are the project's business).
-        Language::Cpp => {}
+        Language::Cpp | Language::CSharp => {}
     }
 
     save(project_root, &cfg)
@@ -115,9 +103,7 @@ pub fn create(
     if name.trim().is_empty() {
         return Err("project name cannot be empty".into());
     }
-    if language == Language::CSharp && kind != Kind::Scene {
-        return Err("a C# project is a scene: jobs and modules are C++ only".into());
-    }
+    language.check_runs()?;
     if language == Language::Kotlin && kind != Kind::Scene {
         return Err("a Kotlin project is a scene: jobs and modules are C++ only".into());
     }
@@ -138,17 +124,10 @@ pub fn create(
     save(&root, &config)?;
     if language == Language::Kotlin {
         crate::kotlin::write_sources(&root, name)?;
-        // Best-effort, as for C#: the wrapper and gradle.properties come from the SDK, and every run
-        // writes them again.
+        // Best-effort: the wrapper and gradle.properties come from the SDK, which may not be on this
+        // machine yet, and every run writes them again.
         if let Ok((sdk_root, _)) = crate::framework::resolve(framework_version) {
             let _ = crate::kotlin::write_machine_files(&root, &sdk_root);
-        }
-    } else if language == Language::CSharp {
-        crate::csharp::write_sources(&root, name)?;
-        // Best-effort: the SDK may not be on this machine yet, and every run writes it again.
-        if let Ok((sdk_root, _)) = crate::framework::resolve(framework_version) {
-            let _ = crate::csharp::write_local_props(&root, &sdk_root);
-            let _ = crate::csharp::write_vscode(&root, &sdk_root);
         }
     } else {
         // The framework decides how a scene library exports its scenes: a table of them on v2, the
@@ -686,12 +665,9 @@ mod tests {
         let root = scratch();
         let mut cfg = ProjectConfig::new("Orbit", "0.0.1", [0.5, 0.5, 0.5], Kind::Scene);
 
-        cfg.language = Language::CSharp;
         save(&root, &cfg).unwrap();
-        std::fs::write(root.join("Orbit.csproj"), "<Project />").unwrap();
         rename(&root, "Moon").unwrap();
         assert_eq!(load(&root).unwrap().name, "Moon");
-        assert!(root.join("Moon.csproj").is_file() && !root.join("Orbit.csproj").exists());
 
         cfg.name = "Moon".into();
         cfg.language = Language::Kotlin;
@@ -744,24 +720,24 @@ mod tests {
         std::fs::remove_dir_all(&base).unwrap();
     }
 
-    /// A C# project: a scene script and a .csproj instead of C++ sources, marked as C# in koral.json
-    /// (and only there — a C++ project's file does not gain the key), and a scene only.
+    /// A project from when Koral ran C# still loads, is written back as it was, and is refused with its
+    /// reason wherever it would be made or run.
     #[test]
-    fn a_csharp_project_is_scripts_and_says_so() {
+    fn a_csharp_project_is_read_and_refused() {
         let base = scratch();
-        std::fs::create_dir_all(&base).unwrap();
-        let root = create(&base, "Orbit", "0.0.9", [0.5, 0.5, 0.5], Kind::Scene, Language::CSharp).unwrap();
-        assert!(root.join("src/Orbit.cs").is_file());
-        assert!(root.join("Orbit.csproj").is_file());
-        assert!(!root.join("src/export.cpp").exists(), "no C++ in a C# project");
-        assert_eq!(load(&root).unwrap().language, Language::CSharp);
-        let text = std::fs::read_to_string(root.join(CONFIG_FILE)).unwrap();
-        assert!(text.contains(r#""language": "csharp""#), "{text}");
+        let mut cfg = ProjectConfig::new("Orbit", "0.0.9", [0.5, 0.5, 0.5], Kind::Scene);
+        cfg.language = Language::CSharp;
+        save(&base.join("Orbit"), &cfg).unwrap();
+        rename(&base.join("Orbit"), "Moon").unwrap();
+        let read = load(&base.join("Orbit")).unwrap();
+        assert_eq!((read.name.as_str(), read.language), ("Moon", Language::CSharp));
+        assert!(std::fs::read_to_string(base.join("Orbit").join(CONFIG_FILE)).unwrap().contains(r#""language": "csharp""#));
+        assert!(read.language.check_runs().unwrap_err().contains("C#"));
+        assert!(create(&base, "New", "0.0.9", [0.5, 0.5, 0.5], Kind::Scene, Language::CSharp).is_err());
+        assert!(!base.join("New").exists());
 
         let cpp = create(&base, "Native", "0.0.9", [0.5, 0.5, 0.5], Kind::Scene, Language::Cpp).unwrap();
         assert!(!std::fs::read_to_string(cpp.join(CONFIG_FILE)).unwrap().contains("language"));
-
-        assert!(create(&base, "Worker", "0.0.9", [0.5, 0.5, 0.5], Kind::Job, Language::CSharp).is_err());
         std::fs::remove_dir_all(&base).ok();
     }
 

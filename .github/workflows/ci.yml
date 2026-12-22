@@ -1,9 +1,9 @@
 name: CI
 
-# Builds the app on every push to master and on PRs targeting it. Two purposes:
+# Builds the app on every push to main and on PRs targeting it. Two purposes:
 #   1. Catch a broken build before you cut a release tag.
 #   2. Seed the Rust dependency cache on the *default branch*. GitHub scopes Actions caches per ref
-#      and a tag run can only restore caches from its own tag or from master — never from another
+#      and a tag run can only restore caches from its own tag or from main — never from another
 #      tag. The release workflow runs only on tags, so without this its Linux job always starts cold
 #      ("No cache found"). Sharing `shared-key: linux` with that job lets it restore what we build
 #      here, so tagged releases start warm.
@@ -13,9 +13,9 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [main]
   pull_request:
-    branches: [master]
+    branches: [main]
 
 # Only the latest commit on a branch/PR needs building; cancel superseded runs to save minutes.
 concurrency:

@@ -6,7 +6,7 @@
 //! as they are saved — any edit on the JetBrains Runtime, method bodies on another JDK.
 //!
 //! Where the SDK and the JDK are is a per-machine fact, kept out of the committed files like the C++
-//! presets and C#'s `koral.local.props`: the Hub writes a gitignored `gradle.properties` naming them,
+//! presets: the Hub writes a gitignored `gradle.properties` naming them,
 //! which Gradle, and any IDE opening the project with Gradle, reads.
 
 use std::path::{Path, PathBuf};

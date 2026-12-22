@@ -120,8 +120,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          # Stable key (not the per-job default) so the CI workflow's master build seeds a cache
-          # this tag-triggered job can restore — tag runs can only read their own ref or master.
+          # Stable key (not the per-job default) so the CI workflow's main build seeds a cache
+          # this tag-triggered job can restore — tag runs can only read their own ref or main.
           shared-key: linux
 
       - name: Install frontend dependencies

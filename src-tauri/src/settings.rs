@@ -23,7 +23,7 @@ pub struct Settings {
     /// Parent folder new projects are created in. Empty → `~/Koral`.
     pub project_location: String,
     /// `Ide::id` of the editor to open projects with, per project language (keyed `"c++"`,
-    /// `"csharp"`, `"kotlin"`) — CLion for C++ and Rider for C# is the normal setup, so one choice
+    /// `"kotlin"`) — CLion for C++ and IntelliJ IDEA for Kotlin is the normal setup, so one choice
     /// for everything would always be wrong for somebody. Missing or empty → the first installed
     /// IDE that can open that language.
     pub default_ides: BTreeMap<String, String>,

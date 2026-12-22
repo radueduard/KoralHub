@@ -1,7 +1,7 @@
 //! Detecting the IDEs installed on this machine and opening a project in one.
 //!
 //! The Hub only *opens* the project — everything needed to build and run from inside the IDE is
-//! written by [`crate::scaffold`] (C++), [`crate::csharp`] and [`crate::kotlin`], so an IDE
+//! written by [`crate::scaffold`] (C++) and [`crate::kotlin`], so an IDE
 //! launched by hand (or a project opened from the IDE's own recent list) behaves identically to
 //! one launched from here.
 
@@ -41,7 +41,7 @@ struct Candidate {
     jetbrains_bin: Option<&'static str>,
 }
 
-use Language::{CSharp, Cpp, Kotlin};
+use Language::{Cpp, Kotlin};
 
 /// Candidate launchers, in the order they should appear. The first command that resolves wins,
 /// so a Toolbox-managed CLion and a distro-packaged one are the same entry.
@@ -49,7 +49,7 @@ const CANDIDATES: &[Candidate] = &[
     Candidate {
         id: "vscode",
         name: "VS Code",
-        languages: &[Cpp, CSharp, Kotlin],
+        languages: &[Cpp, Kotlin],
         commands: &["code", "code-insiders", "codium"],
         jetbrains_bin: None,
     },
@@ -60,12 +60,11 @@ const CANDIDATES: &[Candidate] = &[
         commands: &["clion", "clion.sh"],
         jetbrains_bin: Some(if cfg!(windows) { "clion64.exe" } else { "clion.sh" }),
     },
-    // C# projects natively, and CMake ones too — which is worth having for C++ because Rider lints
-    // GLSL out of the box.
+    // Opens CMake projects, and lints shaders out of the box.
     Candidate {
         id: "rider",
         name: "Rider",
-        languages: &[Cpp, CSharp],
+        languages: &[Cpp],
         commands: &["rider", "rider.sh", "jetbrains-rider"],
         jetbrains_bin: Some(if cfg!(windows) { "rider64.exe" } else { "rider.sh" }),
     },
@@ -88,7 +87,7 @@ const CANDIDATES: &[Candidate] = &[
     Candidate {
         id: "vs",
         name: "Visual Studio",
-        languages: &[Cpp, CSharp],
+        languages: &[Cpp],
         commands: &["devenv"],
         jetbrains_bin: None,
     },
@@ -251,24 +250,11 @@ pub fn detect() -> Vec<Ide> {
         .collect()
 }
 
-/// What to hand the IDE: the project folder, except for a C# project in a .NET IDE, which wants
-/// the `.csproj` — given a bare folder, Rider and Visual Studio open it as loose files with no
-/// project model, and so no completion against `Koral.dll`.
-fn target(ide: &Ide, language: Language, project_root: &Path, name: &str) -> PathBuf {
-    if language == Language::CSharp && matches!(ide.id.as_str(), "rider" | "vs") {
-        let csproj = project_root.join(format!("{name}.csproj"));
-        if csproj.is_file() {
-            return csproj;
-        }
-    }
-    project_root.to_path_buf()
-}
-
 /// Open `project_root` in the IDE with this id.
 ///
 /// Detaches deliberately: the Hub must not sit holding a handle to an editor the user will keep
 /// open for hours, and the IDE's own single-instance launcher usually exits immediately anyway.
-pub fn open(id: &str, language: Language, project_root: &Path, name: &str) -> Result<(), String> {
+pub fn open(id: &str, language: Language, project_root: &Path) -> Result<(), String> {
     let ide = detect()
         .into_iter()
         .find(|i| i.id == id)
@@ -280,7 +266,7 @@ pub fn open(id: &str, language: Language, project_root: &Path, name: &str) -> Re
     // Strip the Hub's inherited loader environment (an AppImage's bundled-lib paths) so the IDE —
     // and anything it in turn launches, like the same cmake — runs against the system libraries.
     let mut cmd = crate::builder::external_command(&ide.command);
-    cmd.arg(target(&ide, language, project_root, name));
+    cmd.arg(project_root);
 
     cmd.spawn()
         .map(|_| ())

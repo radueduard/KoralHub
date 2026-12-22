@@ -267,10 +267,10 @@ fn build(console: &Console, profile: &str) -> Result<BuildOutcome, String> {
 
 /// Build the project (as a `build-*` event stream) and return once done.
 pub fn build_only(console: &Console, profile: &str) -> Result<(), String> {
-    match project::load(console.root())?.language {
-        crate::model::Language::CSharp => return crate::csharp::build(console, profile).map(|_| ()),
-        crate::model::Language::Kotlin => return crate::kotlin::build(console, profile).map(|_| ()),
-        crate::model::Language::Cpp => {}
+    let language = project::load(console.root())?.language;
+    language.check_runs()?;
+    if language == crate::model::Language::Kotlin {
+        return crate::kotlin::build(console, profile).map(|_| ());
     }
     build(console, profile).map(|_| ())
 }
@@ -281,10 +281,9 @@ pub fn run(console: &Console, profile: &str) -> Result<(), String> {
     // CreateJob, and fail with a much less helpful message than this one. Checked before the
     // build so the user is told immediately, not after a full compile.
     let cfg = project::load(console.root())?;
-    match cfg.language {
-        crate::model::Language::CSharp => return crate::csharp::run(console, profile),
-        crate::model::Language::Kotlin => return crate::kotlin::run(console, profile),
-        crate::model::Language::Cpp => {}
+    cfg.language.check_runs()?;
+    if cfg.language == crate::model::Language::Kotlin {
+        return crate::kotlin::run(console, profile);
     }
     if !cfg.kind.is_runnable() {
         return Err(format!(

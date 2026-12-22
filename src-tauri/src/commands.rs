@@ -86,7 +86,7 @@ pub struct CreateProjectRequest {
     /// Scene (realtime, windowed) or Job (single dispatch, headless). Defaults to Scene.
     #[serde(default)]
     pub kind: Kind,
-    /// C++ or C#. Defaults to C++.
+    /// C++ or Kotlin. Defaults to C++.
     #[serde(default)]
     pub language: Language,
 }
@@ -1068,6 +1068,7 @@ pub fn open_in_ide(path: String, ide_id: Option<String>) -> Result<(), String> {
     let root = Path::new(&path);
 
     let cfg = project::load(root)?;
+    cfg.language.check_runs()?;
     let ide_id = match ide_id.filter(|id| !id.is_empty()) {
         Some(id) => id,
         None => {
@@ -1078,9 +1079,8 @@ pub fn open_in_ide(path: String, ide_id: Option<String>) -> Result<(), String> {
                         "no IDE for {} found on this machine — install {}",
                         cfg.language.label(),
                         match cfg.language {
-                            Language::Cpp => "VS Code, CLion or Rider",
-                            Language::CSharp => "VS Code or Rider",
                             Language::Kotlin => "VS Code or IntelliJ IDEA",
+                            _ => "VS Code, CLion or Rider",
                         }
                     )
                 })?
@@ -1088,15 +1088,10 @@ pub fn open_in_ide(path: String, ide_id: Option<String>) -> Result<(), String> {
         }
     };
 
-    if cfg.language == Language::CSharp {
-        // No CMake here: the .csproj is the IDE's project, and only needs to know where the SDK is.
-        crate::csharp::prepare(root)?;
-        return ide::open(&ide_id, cfg.language, root, &cfg.name);
-    }
     if cfg.language == Language::Kotlin {
         // The Gradle build is the IDE's project; gradle.properties says where the SDK and the JDK are.
         crate::kotlin::prepare(root)?;
-        return ide::open(&ide_id, cfg.language, root, &cfg.name);
+        return ide::open(&ide_id, cfg.language, root);
     }
     // resolve(), not ensure_installed() + read_manifest(): a source build carries no
     // framework.json of its own, and its manifest is derived from the tree each time.
@@ -1105,7 +1100,7 @@ pub fn open_in_ide(path: String, ide_id: Option<String>) -> Result<(), String> {
     // the one whose run configuration and compile database the generated files preselect.
     scaffold::generate(root, &cfg, &sdk_root, &manifest, &project::profile(root))?;
 
-    ide::open(&ide_id, cfg.language, root, &cfg.name)
+    ide::open(&ide_id, cfg.language, root)
 }
 
 /// Default parent directory for new projects, for the create dialog.
@@ -1132,7 +1127,7 @@ pub fn save_settings(settings: Settings) -> Result<(), String> {
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedDefaults {
     pub project_location: String,
-    /// Language tag (`"c++"`, `"csharp"`, `"kotlin"`) → the IDE a project in it opens with. A
+    /// Language tag (`"c++"`, `"kotlin"`) → the IDE a project in it opens with. A
     /// language with no IDE installed that can open it is absent.
     pub ide_ids: std::collections::BTreeMap<String, String>,
     /// Empty when nothing is installed and the release list is unreachable — the panel says so
