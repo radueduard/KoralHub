@@ -473,12 +473,13 @@ KORAL_EXPORT kor::Scene* CreateScene()
 "#;
 
 // The same scene on the v2 line. An interface there is a module's (koral-ui), not a hook of the scene's,
-// so the scene has none; and the library exports a table of its scenes, which a library can grow to several.
+// so the scene has none; one that records its frame itself is a CommandScene; and the library exports a table of its
+// scenes, which a library can grow to several.
 const SCENE_HEADER_TABLE: &str = r#"#pragma once
 
 #include <koral.h>
 
-class {NAME} final : public kor::Scene
+class {NAME} final : public kor::CommandScene
 {
 public:
     void Initialize() override;
